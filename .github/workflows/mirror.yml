@@ -8,6 +8,9 @@ on:
       - 'cargo-cooldown/**'
     tags: ['**']
 
+permissions:
+  contents: read
+
 jobs:
   mirror:
     name: 'Mirror'
@@ -34,7 +37,7 @@ jobs:
 
       - name: 'Mirror to Codeberg'
         if: steps.codeberg.outputs.present == 'true'
-        uses: cssnr/mirror-repository-action@v1
+        uses: cssnr/mirror-repository-action@2af5bf347684245f52b5f56502956a57f9b8813e # v1.2.0
         with:
           #url: https://codeberg.org/cssnr/mirror-repository-action
           host: https://codeberg.org
