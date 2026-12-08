@@ -36,7 +36,7 @@ stylua --check --config-path stylua.toml .
 
 ## Security & CI Context on `wicked-main`
 
-- **Path validation**: Request- or policy-supplied filesystem paths must reject `..` components and NUL bytes before opening or reading directories. Reuse `config::sanitize_untrusted_path` (or `dir_probe::reject_parent_dir` in crates that do not depend on `config`) as established in PR #3.
+- **Path validation**: Request- or policy-supplied filesystem paths must reject `..` components and NUL bytes before opening or reading directories. Reuse `config::sanitize_untrusted_path` (which rejects both `..` components and NUL bytes) as established in PR #3; in crates that do not depend on `config`, `dir_probe::reject_parent_dir` rejects `..` components only, so callers must still reject NUL bytes separately.
 - **Workflow secrets & hardening**: Build workflow secrets were narrowed to explicit GPG signing secrets (removing `secrets: inherit`) in PR #3, and active fork workflows (`builder-images.yml`, `cargo-cooldown.yml`, `mirror.yml`) were hardened with SHA-pinned actions and minimal token permissions in PR #6. Upstream workflows that trigger only on `main` are intentionally left aligned with upstream unless explicitly scoped.
 - **Cloud metadata endpoints**: IMDS HTTP handling in `crates/kumo-machine-info/src/lib.rs` was addressed in PR #5.
 
