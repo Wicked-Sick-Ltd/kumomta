@@ -52,18 +52,36 @@ pub(crate) fn validate_single_component_name(label: &str, name: &str) -> anyhow:
     Ok(())
 }
 
-/// Reject a glob pattern that is rooted/prefixed, contains `..` or NUL, or
-/// uses `\`. `filenamegen` treats `\` as an escape, so `.\./x/*` and `\../x/*`
-/// are parent-directory globs while Rust path components still look relative.
-pub(crate) fn validate_relative_pattern(pattern: &str) -> anyhow::Result<()> {
-    if pattern.contains('\\') {
-        anyhow::bail!("refusing glob pattern '{pattern}': it contains a backslash");
+/// Decode a `filenamegen` pattern. `\` quotes the next character, so the
+/// path check has to see the characters the globber will match.
+fn unescape_filenamegen(pattern: &str) -> String {
+    let mut decoded = String::with_capacity(pattern.len());
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            decoded.push(chars.next().unwrap_or('\\'));
+        } else {
+            decoded.push(c);
+        }
     }
-    let path = reject_parent_dir(std::path::Path::new(pattern))?;
+    decoded
+}
+
+/// Reject a glob pattern that is rooted/prefixed or contains `..` or NUL
+/// after `filenamegen` escapes are decoded. `.\./x/*` and `\../x/*` both
+/// become a parent-directory match. A backslash that only quotes a glob
+/// metacharacter, as in `*-v1\[a\]\*`, stays a relative pattern.
+pub(crate) fn validate_relative_pattern(pattern: &str) -> anyhow::Result<()> {
+    let decoded = unescape_filenamegen(pattern);
+    let path = reject_parent_dir(std::path::Path::new(&decoded)).map_err(|_| {
+        anyhow::anyhow!("refusing glob pattern '{pattern}': it escapes its directory")
+    })?;
     if path.components().any(|component| {
         matches!(
             component,
-            std::path::Component::RootDir | std::path::Component::Prefix(_)
+            std::path::Component::CurDir
+                | std::path::Component::RootDir
+                | std::path::Component::Prefix(_)
         )
     }) {
         anyhow::bail!("refusing absolute glob pattern '{pattern}': must be relative to directory");
@@ -188,6 +206,19 @@ mod path_validation_tests {
         assert!(validate_relative_pattern("../other/*.zst").is_err());
         assert!(validate_relative_pattern(r".\./x/*").is_err());
         assert!(validate_relative_pattern(r"\../x/*").is_err());
+        assert!(validate_relative_pattern(r"\./x/*").is_err());
+        // Registry-generated literal escapes must still scan.
+        assert!(validate_relative_pattern(r"*-v1\[a\]\*").is_ok());
+    }
+
+    #[test]
+    fn scan_backlog_accepts_registry_escaped_pattern() {
+        let reports = crate::backlog::scan_backlog(
+            camino::Utf8Path::new("/no/such/kumomta-backlog"),
+            r"*-v1\[a\]\*",
+        )
+        .expect("escaped literal pattern is relative");
+        assert!(reports.is_empty());
     }
 
     #[test]
