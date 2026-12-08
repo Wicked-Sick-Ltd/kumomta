@@ -52,8 +52,13 @@ pub(crate) fn validate_single_component_name(label: &str, name: &str) -> anyhow:
     Ok(())
 }
 
-/// Reject a glob pattern that is rooted/prefixed or contains `..` or NUL.
+/// Reject a glob pattern that is rooted/prefixed, contains `..` or NUL, or
+/// uses `\`. `filenamegen` treats `\` as an escape, so `.\./x/*` and `\../x/*`
+/// are parent-directory globs while Rust path components still look relative.
 pub(crate) fn validate_relative_pattern(pattern: &str) -> anyhow::Result<()> {
+    if pattern.contains('\\') {
+        anyhow::bail!("refusing glob pattern '{pattern}': it contains a backslash");
+    }
     let path = reject_parent_dir(std::path::Path::new(pattern))?;
     if path.components().any(|component| {
         matches!(
@@ -181,6 +186,8 @@ mod path_validation_tests {
         assert!(validate_relative_pattern("sub/*.zst").is_ok());
         assert!(validate_relative_pattern("/other/logs/*.zst").is_err());
         assert!(validate_relative_pattern("../other/*.zst").is_err());
+        assert!(validate_relative_pattern(r".\./x/*").is_err());
+        assert!(validate_relative_pattern(r"\../x/*").is_err());
     }
 
     #[test]
