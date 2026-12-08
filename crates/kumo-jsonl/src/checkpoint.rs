@@ -182,4 +182,17 @@ mod path_validation_tests {
         assert!(validate_relative_pattern("/other/logs/*.zst").is_err());
         assert!(validate_relative_pattern("../other/*.zst").is_err());
     }
+
+    #[test]
+    fn scan_backlog_rejects_absolute_pattern_before_reading() {
+        let err = crate::backlog::scan_backlog(
+            camino::Utf8Path::new("/var/log/kumomta"),
+            "/other/logs/*.zst",
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("absolute"),
+            "expected absolute-pattern rejection, got {err}"
+        );
+    }
 }

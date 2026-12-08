@@ -45,7 +45,8 @@ unwanted records before they are added to a batch.
 ### pattern
 
 *String (glob).* Optional. A glob pattern to match segment files within
-`directory`. Defaults to `"*"`.
+`directory`. Defaults to `"*"`. Absolute patterns and patterns that contain
+`..` are refused. An absolute `directory` is still accepted.
 
 ### max_batch_size
 

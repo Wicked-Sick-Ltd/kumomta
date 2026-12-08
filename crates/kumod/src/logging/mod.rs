@@ -519,3 +519,25 @@ pub fn register(lua: &Lua) -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod suffix_validation_tests {
+    use super::Logger;
+    use crate::logging::files::LogFileParams;
+
+    #[tokio::test]
+    async fn init_rejects_parent_dir_suffix_before_creating_the_log_dir() {
+        let params: LogFileParams = serde_json::from_value(serde_json::json!({
+            "log_dir": "/tmp/kumod-suffix-reject-should-not-be-created",
+            "per_record": {
+                "Reception": { "suffix": "/../../escaped.log" }
+            }
+        }))
+        .unwrap();
+        let err = Logger::init(params).await.unwrap_err();
+        assert!(
+            err.to_string().contains(".."),
+            "expected '..' rejection, got {err}"
+        );
+    }
+}
