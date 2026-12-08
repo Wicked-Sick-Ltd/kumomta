@@ -1,7 +1,7 @@
 //! Observe, from outside the consumer processes, how far each consumer trails
 //! the newest data in a log directory.
 
-use crate::checkpoint::{CheckpointData, CHECKPOINT_TEMP_PREFIX};
+use crate::checkpoint::{reject_parent_dir, CheckpointData, CHECKPOINT_TEMP_PREFIX};
 use camino::{Utf8Path, Utf8PathBuf};
 use filenamegen::Glob;
 use serde::Serialize;
@@ -34,9 +34,11 @@ pub struct ConsumerBacklog {
 /// their directory listing and file metadata are read. A nonexistent directory
 /// yields an empty report.
 pub fn scan_backlog(directory: &Utf8Path, pattern: &str) -> anyhow::Result<Vec<ConsumerBacklog>> {
+    let dir = reject_parent_dir(directory.as_std_path())?;
+    reject_parent_dir(std::path::Path::new(pattern))?;
     let segments = sorted_segments(directory, pattern)?;
 
-    let read_dir = match std::fs::read_dir(directory.as_std_path()) {
+    let read_dir = match std::fs::read_dir(dir) {
         Ok(read_dir) => read_dir,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
         Err(err) => return Err(err.into()),

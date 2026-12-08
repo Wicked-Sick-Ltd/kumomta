@@ -507,6 +507,7 @@ impl Maildir {
     /// The possible flags are described e.g. at <https://cr.yp.to/proto/maildir.html> or
     /// <http://www.courier-mta.org/maildir.html>.
     pub fn move_new_to_cur_with_flags(&self, id: &str, flags: &str) -> std::io::Result<()> {
+        Self::validate_entry_id(id)?;
         let src = self.path.join("new").join(id);
         let dst = self.path.join("cur").join(format!(
             "{}{}2,{}",
@@ -515,6 +516,23 @@ impl Maildir {
             Self::normalize_flags(flags)
         ));
         fs::rename(src, dst)
+    }
+
+    fn validate_entry_id(id: &str) -> std::io::Result<()> {
+        if id.is_empty() || id.contains('\0') || id.contains('/') || id.contains('\\') {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "invalid maildir entry id",
+            ));
+        }
+        let mut components = Path::new(id).components();
+        match (components.next(), components.next()) {
+            (Some(std::path::Component::Normal(_)), None) => Ok(()),
+            _ => Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "invalid maildir entry id",
+            )),
+        }
     }
 
     /// Copies a message from the current maildir to the targetted maildir.
@@ -876,4 +894,18 @@ fn chmod(path: &Path, mode: u32) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::Permissions::from_mode(mode);
     std::fs::set_permissions(path, mode)
+}
+
+#[cfg(test)]
+mod path_validation_tests {
+    use super::Maildir;
+
+    #[test]
+    fn move_new_to_cur_rejects_traversal_ids() {
+        let md = Maildir::from(std::path::PathBuf::from("/nonexistent-maildir-test"));
+        for bad in ["../escape", "sub/file", "..", ".", "", "a\\b", "a\0b"] {
+            let err = md.move_new_to_cur_with_flags(bad, "S").unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput, "id={bad:?}");
+        }
+    }
 }

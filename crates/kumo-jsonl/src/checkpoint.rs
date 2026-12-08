@@ -23,13 +23,45 @@ pub fn is_reserved_checkpoint_name(name: &str) -> bool {
 /// process that created it exited before finishing the write.
 pub const CHECKPOINT_TEMP_MAX_AGE: Duration = Duration::from_secs(300);
 
+/// Reject a filesystem path containing a `..` component or a NUL byte.
+/// Matches `config::sanitize_untrusted_path` and `dir_probe::reject_parent_dir`.
+pub(crate) fn reject_parent_dir(path: &std::path::Path) -> anyhow::Result<&std::path::Path> {
+    if path.as_os_str().to_string_lossy().contains('\0') {
+        anyhow::bail!("refusing filesystem path containing NUL");
+    }
+    if path
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        anyhow::bail!(
+            "refusing filesystem path '{}': it contains a '..' component",
+            path.display()
+        );
+    }
+    Ok(path)
+}
+
+/// Reject a single filename or suffix component that could escape its parent directory.
+pub(crate) fn validate_single_component_name(label: &str, name: &str) -> anyhow::Result<()> {
+    if name.contains('\0') || name.contains('/') || name.contains('\\') {
+        anyhow::bail!("{label} {name:?} must not contain path separators or NUL");
+    }
+    if name == "." || name == ".." {
+        anyhow::bail!("{label} {name:?} must not be '.' or '..'");
+    }
+    Ok(())
+}
+
 /// Remove checkpoint temp files in `directory` left behind by a process that
 /// crashed between writing and renaming a checkpoint. Only entries older than
 /// `max_age` are removed, leaving a temp file currently being written by
 /// another consumer process untouched. Best-effort: a missing directory or a
 /// per-entry failure is skipped rather than reported.
 pub fn sweep_orphaned_temp_files(directory: &Utf8Path, max_age: Duration) {
-    let Ok(read_dir) = std::fs::read_dir(directory.as_std_path()) else {
+    let Ok(dir) = reject_parent_dir(directory.as_std_path()) else {
+        return;
+    };
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
         return;
     };
     let now = SystemTime::now();
@@ -73,7 +105,8 @@ impl CheckpointData {
     /// Load a checkpoint from the given path.
     /// Returns `Ok(None)` if the file does not exist.
     pub async fn load(path: &Utf8PathBuf) -> anyhow::Result<Option<Self>> {
-        match tokio::fs::read(path.as_std_path()).await {
+        let std_path = reject_parent_dir(path.as_std_path())?;
+        match tokio::fs::read(std_path).await {
             Ok(bytes) => {
                 let data: Self = serde_json::from_slice(&bytes)?;
                 Ok(Some(data))
@@ -90,6 +123,7 @@ impl CheckpointData {
         file: &Utf8PathBuf,
         line: usize,
     ) -> anyhow::Result<()> {
+        let std_path = reject_parent_dir(checkpoint_path.as_std_path())?;
         let data = Self {
             file: file.to_string(),
             line,
@@ -102,7 +136,28 @@ impl CheckpointData {
             .prefix(CHECKPOINT_TEMP_PREFIX)
             .tempfile_in(dir.as_std_path())?;
         tmp.write_all(json.as_bytes())?;
-        tmp.persist(checkpoint_path.as_std_path())?;
+        tmp.persist(std_path)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod path_validation_tests {
+    use super::{reject_parent_dir, validate_single_component_name};
+    use std::path::Path;
+
+    #[test]
+    fn rejects_parent_dir_and_nul() {
+        assert!(reject_parent_dir(Path::new("/var/log/kumomta")).is_ok());
+        assert!(reject_parent_dir(Path::new("../etc/passwd")).is_err());
+        assert!(reject_parent_dir(Path::new("foo/bar\0baz")).is_err());
+    }
+
+    #[test]
+    fn rejects_escaping_component_names() {
+        assert!(validate_single_component_name("checkpoint_name", "cp-1").is_ok());
+        assert!(validate_single_component_name("checkpoint_name", "./../../etc/cron").is_err());
+        assert!(validate_single_component_name("checkpoint_name", "..").is_err());
+        assert!(validate_single_component_name("suffix", "/escape").is_err());
     }
 }

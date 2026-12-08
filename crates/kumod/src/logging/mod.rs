@@ -243,6 +243,15 @@ impl Logger {
             }
         }
 
+        config::sanitize_untrusted_path(&params.log_dir)
+            .with_context(|| format!("refusing log directory {}", params.log_dir.display()))?;
+        for per_rec in params.per_record.values() {
+            if let Some(log_dir) = &per_rec.log_dir {
+                config::sanitize_untrusted_path(log_dir)
+                    .with_context(|| format!("refusing log directory {}", log_dir.display()))?;
+            }
+        }
+
         std::fs::create_dir_all(&params.log_dir)
             .with_context(|| format!("creating log directory {}", params.log_dir.display()))?;
 
