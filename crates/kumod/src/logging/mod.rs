@@ -250,6 +250,10 @@ impl Logger {
                 config::sanitize_untrusted_path(log_dir)
                     .with_context(|| format!("refusing log directory {}", log_dir.display()))?;
             }
+            if let Some(suffix) = &per_rec.suffix {
+                config::sanitize_untrusted_path(std::path::Path::new(suffix))
+                    .with_context(|| format!("refusing log suffix {suffix:?}"))?;
+            }
         }
 
         std::fs::create_dir_all(&params.log_dir)

@@ -52,6 +52,20 @@ pub(crate) fn validate_single_component_name(label: &str, name: &str) -> anyhow:
     Ok(())
 }
 
+/// Reject a glob pattern that is rooted/prefixed or contains `..` or NUL.
+pub(crate) fn validate_relative_pattern(pattern: &str) -> anyhow::Result<()> {
+    let path = reject_parent_dir(std::path::Path::new(pattern))?;
+    if path.components().any(|component| {
+        matches!(
+            component,
+            std::path::Component::RootDir | std::path::Component::Prefix(_)
+        )
+    }) {
+        anyhow::bail!("refusing absolute glob pattern '{pattern}': must be relative to directory");
+    }
+    Ok(())
+}
+
 /// Remove checkpoint temp files in `directory` left behind by a process that
 /// crashed between writing and renaming a checkpoint. Only entries older than
 /// `max_age` are removed, leaving a temp file currently being written by
@@ -143,7 +157,7 @@ impl CheckpointData {
 
 #[cfg(test)]
 mod path_validation_tests {
-    use super::{reject_parent_dir, validate_single_component_name};
+    use super::{reject_parent_dir, validate_relative_pattern, validate_single_component_name};
     use std::path::Path;
 
     #[test]
@@ -159,5 +173,13 @@ mod path_validation_tests {
         assert!(validate_single_component_name("checkpoint_name", "./../../etc/cron").is_err());
         assert!(validate_single_component_name("checkpoint_name", "..").is_err());
         assert!(validate_single_component_name("suffix", "/escape").is_err());
+    }
+
+    #[test]
+    fn rejects_absolute_and_parent_patterns() {
+        assert!(validate_relative_pattern("*").is_ok());
+        assert!(validate_relative_pattern("sub/*.zst").is_ok());
+        assert!(validate_relative_pattern("/other/logs/*.zst").is_err());
+        assert!(validate_relative_pattern("../other/*.zst").is_err());
     }
 }
