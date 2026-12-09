@@ -45,12 +45,13 @@ unwanted records before they are added to a batch.
 ### pattern
 
 *String (glob).* Optional. A glob pattern to match segment files within
-`directory`. Defaults to `"*"`. Absolute patterns and patterns that contain
-`..` are refused. `\` quotes the next character, the same way the glob
-library does, and the pattern is refused when that decoded path is absolute
-or contains `.` or `..` (so `.\./x/*` and `\../x/*` are refused). A
-backslash that only quotes a glob metacharacter is kept. An absolute
-`directory` is still accepted.
+`directory`. Defaults to `"*"`. Absolute patterns are refused. `\` quotes
+the next character, the same way the glob library does. After that decoding,
+a pattern is refused only when a path component is `.` or `..`, or when the
+pattern is absolute. A leading `./` is refused. A dot inside a name, such as
+`*.zst`, is still accepted. `.\./x/*` and `\../x/*` are refused because they
+decode to a `..` component. A backslash that only quotes a glob metacharacter
+is kept. An absolute `directory` is still accepted.
 
 ### max_batch_size
 

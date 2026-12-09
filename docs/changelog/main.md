@@ -51,6 +51,11 @@
   [httpinject_requests_rejected_total](../reference/metrics/kumod/httpinject_requests_rejected_total.md)
   counter expose the current load and rejections. #631
 
+* JSONL backlog scans and tailer `pattern` values that start with `./` are
+  now refused. See
+  [kumo.jsonl.new_tailer](../reference/kumo.jsonl/new_tailer.md) and
+  [kumo.jsonl.new_multi_tailer](../reference/kumo.jsonl/new_multi_tailer.md).
+
 ## Other Changes and Enhancements
 
  * Implicit TLS (SMTPS) is now supported on both the inbound and outbound SMTP
