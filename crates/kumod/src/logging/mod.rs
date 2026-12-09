@@ -243,6 +243,19 @@ impl Logger {
             }
         }
 
+        config::sanitize_untrusted_path(&params.log_dir)
+            .with_context(|| format!("refusing log directory {}", params.log_dir.display()))?;
+        for per_rec in params.per_record.values() {
+            if let Some(log_dir) = &per_rec.log_dir {
+                config::sanitize_untrusted_path(log_dir)
+                    .with_context(|| format!("refusing log directory {}", log_dir.display()))?;
+            }
+            if let Some(suffix) = &per_rec.suffix {
+                config::sanitize_untrusted_path(std::path::Path::new(suffix))
+                    .with_context(|| format!("refusing log suffix {suffix:?}"))?;
+            }
+        }
+
         std::fs::create_dir_all(&params.log_dir)
             .with_context(|| format!("creating log directory {}", params.log_dir.display()))?;
 
@@ -505,4 +518,26 @@ pub fn register(lua: &Lua) -> anyhow::Result<()> {
     )?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod suffix_validation_tests {
+    use super::Logger;
+    use crate::logging::files::LogFileParams;
+
+    #[tokio::test]
+    async fn init_rejects_parent_dir_suffix_before_creating_the_log_dir() {
+        let params: LogFileParams = serde_json::from_value(serde_json::json!({
+            "log_dir": "/tmp/kumod-suffix-reject-should-not-be-created",
+            "per_record": {
+                "Reception": { "suffix": "/../../escaped.log" }
+            }
+        }))
+        .unwrap();
+        let err = Logger::init(params).await.unwrap_err();
+        assert!(
+            err.to_string().contains(".."),
+            "expected '..' rejection, got {err}"
+        );
+    }
 }

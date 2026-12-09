@@ -50,6 +50,8 @@ and values:
 
 * `suffix` - a string to append to the generated segment file name.
   For example, `suffix = '.csv'` will generate names like `20230306-022811.csv`.
+  A suffix may name a subdirectory under `log_dir`, such as `/bounces`.
+  A suffix that contains `..` or a NUL byte is refused.
 * `log_dir` - specify an alternative log directory for this type
 * `enable` - defaults to `true`. If you set it to `false`, records of this
   type will not be logged

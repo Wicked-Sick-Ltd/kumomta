@@ -51,7 +51,12 @@ regardless of how many consumers are configured.
 ### pattern
 
 *String (glob).* Optional. A glob pattern to match segment files within
-`directory`. Defaults to `"*"`.
+`directory`. Defaults to `"*"`. Absolute patterns and patterns that contain
+`..` are refused. `\` quotes the next character, the same way the glob
+library does, and the pattern is refused when that decoded path is absolute
+or contains `.` or `..` (so `.\./x/*` and `\../x/*` are refused). A
+backslash that only quotes a glob metacharacter is kept. An absolute
+`directory` is still accepted.
 
 ### poll_watcher
 

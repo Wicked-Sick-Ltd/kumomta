@@ -360,6 +360,11 @@ pub fn register(lua: &Lua) -> anyhow::Result<()> {
         "new_writer",
         lua.create_function(|lua, cfg: SerdeWrappedValue<LogWriterConfig>| {
             let _ = lua;
+            config::sanitize_untrusted_path(cfg.0.log_dir.as_std_path()).map_err(any_err)?;
+            if let Some(suffix) = &cfg.0.suffix {
+                crate::checkpoint::validate_single_component_name("suffix", suffix)
+                    .map_err(any_err)?;
+            }
             Ok(LuaLogWriter {
                 inner: Some(cfg.0.build()),
             })

@@ -507,6 +507,8 @@ impl Maildir {
     /// The possible flags are described e.g. at <https://cr.yp.to/proto/maildir.html> or
     /// <http://www.courier-mta.org/maildir.html>.
     pub fn move_new_to_cur_with_flags(&self, id: &str, flags: &str) -> std::io::Result<()> {
+        Self::validate_entry_id(id)?;
+        Self::validate_flags(flags)?;
         let src = self.path.join("new").join(id);
         let dst = self.path.join("cur").join(format!(
             "{}{}2,{}",
@@ -515,6 +517,45 @@ impl Maildir {
             Self::normalize_flags(flags)
         ));
         fs::rename(src, dst)
+    }
+
+    fn validate_entry_id(id: &str) -> std::io::Result<()> {
+        if id.is_empty() || id.contains('\0') || id.contains('/') || id.contains('\\') {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "invalid maildir entry id",
+            ));
+        }
+        let mut components = Path::new(id).components();
+        match (components.next(), components.next()) {
+            (Some(std::path::Component::Normal(_)), None) => Ok(()),
+            _ => Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "invalid maildir entry id",
+            )),
+        }
+    }
+
+    /// Flags are written into the `cur` filename. Empty is allowed. Anything
+    /// that is not a single normal path component is refused, same as an id.
+    fn validate_flags(flags: &str) -> std::io::Result<()> {
+        if flags.is_empty() {
+            return Ok(());
+        }
+        if flags.contains('\0') || flags.contains('/') || flags.contains('\\') {
+            return Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "invalid maildir flags",
+            ));
+        }
+        let mut components = Path::new(flags).components();
+        match (components.next(), components.next()) {
+            (Some(std::path::Component::Normal(_)), None) => Ok(()),
+            _ => Err(std::io::Error::new(
+                ErrorKind::InvalidInput,
+                "invalid maildir flags",
+            )),
+        }
     }
 
     /// Copies a message from the current maildir to the targetted maildir.
@@ -614,6 +655,7 @@ impl Maildir {
     /// message was not found. All existing flags are overwritten with
     /// the new flags provided.
     pub fn set_flags(&self, id: &str, flags: &str) -> std::io::Result<()> {
+        Self::validate_flags(flags)?;
         self.update_flags(id, |_old_flags| Self::normalize_flags(flags))
     }
 
@@ -622,6 +664,7 @@ impl Maildir {
     /// messages have flags. Returns an error if the message was not found.
     /// Flags are deduplicated, so setting a already-set flag has no effect.
     pub fn add_flags(&self, id: &str, flags: &str) -> std::io::Result<()> {
+        Self::validate_flags(flags)?;
         let flag_merge = |old_flags: &str| {
             let merged = String::from(old_flags) + flags;
             Self::normalize_flags(&merged)
@@ -635,6 +678,7 @@ impl Maildir {
     /// If the message doesn't have the flag(s) to be removed, those flags are
     /// ignored.
     pub fn remove_flags(&self, id: &str, flags: &str) -> std::io::Result<()> {
+        Self::validate_flags(flags)?;
         let flag_strip =
             |old_flags: &str| old_flags.chars().filter(|c| !flags.contains(*c)).collect();
         self.update_flags(id, flag_strip)
@@ -741,6 +785,7 @@ impl Maildir {
         data: &[u8],
         flags: &str,
     ) -> std::result::Result<String, MaildirError> {
+        Self::validate_flags(flags).map_err(MaildirError::Io)?;
         self.store(
             Subfolder::Cur,
             data,
@@ -876,4 +921,35 @@ fn chmod(path: &Path, mode: u32) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::Permissions::from_mode(mode);
     std::fs::set_permissions(path, mode)
+}
+
+#[cfg(test)]
+mod path_validation_tests {
+    use super::Maildir;
+
+    #[test]
+    fn move_new_to_cur_rejects_traversal_ids() {
+        let md = Maildir::with_path("/nonexistent-maildir-test");
+        for bad in ["../escape", "sub/file", "..", ".", "", "a\\b", "a\0b"] {
+            let err = md.move_new_to_cur_with_flags(bad, "S").unwrap_err();
+            assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput, "id={bad:?}");
+        }
+    }
+
+    #[test]
+    fn move_new_to_cur_rejects_traversal_flags() {
+        let md = Maildir::with_path("/nonexistent-maildir-test");
+        for bad in ["../escape", "sub/file", "..", ".", "a\\b", "a\0b"] {
+            let err = md.move_new_to_cur_with_flags("msgid", bad).unwrap_err();
+            assert_eq!(
+                err.kind(),
+                std::io::ErrorKind::InvalidInput,
+                "flags={bad:?}"
+            );
+        }
+        let err = md.move_new_to_cur_with_flags("msgid", "S").unwrap_err();
+        assert_ne!(err.kind(), std::io::ErrorKind::InvalidInput);
+        let err = md.move_new_to_cur_with_flags("msgid", "").unwrap_err();
+        assert_ne!(err.kind(), std::io::ErrorKind::InvalidInput);
+    }
 }

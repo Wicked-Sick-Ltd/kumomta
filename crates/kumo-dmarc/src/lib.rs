@@ -477,16 +477,6 @@ fn policy_tags(record: &Record) -> BTreeMap<String, BString> {
     props
 }
 
-// The output is wrapped in a Result to allow matching on errors.
-// Returns an Iterator to the Reader of the lines of the file.
-fn read_lines<P>(filename: P) -> std::io::Result<std::io::Lines<std::io::BufReader<File>>>
-where
-    P: AsRef<std::path::Path>,
-{
-    let file = File::open(filename)?;
-    Ok(std::io::BufReader::new(file).lines())
-}
-
 pub(crate) async fn fetch_dmarc_records(
     address: &str,
     resolver: &dyn Resolver,

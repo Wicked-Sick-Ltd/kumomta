@@ -1,6 +1,8 @@
 use crate::batch::LogBatch;
 use crate::checkpoint::{
-    is_reserved_checkpoint_name, sweep_orphaned_temp_files, CheckpointData, CHECKPOINT_TEMP_MAX_AGE,
+    is_reserved_checkpoint_name, reject_parent_dir, sweep_orphaned_temp_files,
+    validate_relative_pattern, validate_single_component_name, CheckpointData,
+    CHECKPOINT_TEMP_MAX_AGE,
 };
 use crate::decompress::{FileDecompressor, NextLine, DEFAULT_MAX_LINE_SIZE};
 use anyhow::Context;
@@ -149,8 +151,14 @@ impl MultiConsumerTailerConfig {
 
     /// Build the multi-consumer tailer.
     pub async fn build(self) -> anyhow::Result<MultiConsumerTailer> {
+        reject_parent_dir(self.directory.as_std_path())?;
+        validate_relative_pattern(&self.pattern)?;
         for c in &self.consumers {
             if let Some(name) = &c.checkpoint_name {
+                if name.is_empty() {
+                    anyhow::bail!("checkpoint_name must not be empty");
+                }
+                validate_single_component_name("checkpoint_name", name)?;
                 if is_reserved_checkpoint_name(name) {
                     anyhow::bail!(
                         "checkpoint_name {name:?} is not allowed because \

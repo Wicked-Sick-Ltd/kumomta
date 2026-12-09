@@ -72,7 +72,10 @@ on size.
 ### suffix
 
 *String.* Optional. A suffix appended to each segment file name. For example,
-`".zst"` will produce names like `20240101-120000.000000000.zst`.
+`".zst"` will produce names like `20240101-120000.000000000.zst`. It must be
+one filename piece: `/`, `\`, a NUL byte, `.`, and `..` are refused, so a
+suffix cannot name a subdirectory. Set `log_dir` to write into another
+directory.
 
 ### tz
 

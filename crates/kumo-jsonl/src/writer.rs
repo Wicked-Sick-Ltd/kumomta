@@ -239,12 +239,14 @@ impl LogWriter {
     }
 
     fn open_segment(&mut self) -> anyhow::Result<()> {
+        crate::checkpoint::reject_parent_dir(self.log_dir.as_std_path())?;
         let now: DateTime<Utc> = Utc::now();
         let mut base_name = match &self.tz {
             Some(tz) => now.with_timezone(tz).format("%Y%m%d-%H%M%S%.f").to_string(),
             None => now.format("%Y%m%d-%H%M%S%.f").to_string(),
         };
         if let Some(suffix) = &self.suffix {
+            crate::checkpoint::validate_single_component_name("suffix", suffix)?;
             base_name.push_str(suffix);
         }
         let path = self.log_dir.join(base_name);

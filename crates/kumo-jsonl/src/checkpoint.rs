@@ -23,13 +23,82 @@ pub fn is_reserved_checkpoint_name(name: &str) -> bool {
 /// process that created it exited before finishing the write.
 pub const CHECKPOINT_TEMP_MAX_AGE: Duration = Duration::from_secs(300);
 
+/// Reject a filesystem path containing a `..` component or a NUL byte.
+/// Matches `config::sanitize_untrusted_path` and `dir_probe::reject_parent_dir`.
+pub(crate) fn reject_parent_dir(path: &std::path::Path) -> anyhow::Result<&std::path::Path> {
+    if path.as_os_str().to_string_lossy().contains('\0') {
+        anyhow::bail!("refusing filesystem path containing NUL");
+    }
+    if path
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        anyhow::bail!(
+            "refusing filesystem path '{}': it contains a '..' component",
+            path.display()
+        );
+    }
+    Ok(path)
+}
+
+/// Reject a single filename or suffix component that could escape its parent directory.
+pub(crate) fn validate_single_component_name(label: &str, name: &str) -> anyhow::Result<()> {
+    if name.contains('\0') || name.contains('/') || name.contains('\\') {
+        anyhow::bail!("{label} {name:?} must not contain path separators or NUL");
+    }
+    if name == "." || name == ".." {
+        anyhow::bail!("{label} {name:?} must not be '.' or '..'");
+    }
+    Ok(())
+}
+
+/// Decode a `filenamegen` pattern. `\` quotes the next character, so the
+/// path check has to see the characters the globber will match.
+fn unescape_filenamegen(pattern: &str) -> String {
+    let mut decoded = String::with_capacity(pattern.len());
+    let mut chars = pattern.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            decoded.push(chars.next().unwrap_or('\\'));
+        } else {
+            decoded.push(c);
+        }
+    }
+    decoded
+}
+
+/// Reject a glob pattern that is rooted/prefixed or contains `..` or NUL
+/// after `filenamegen` escapes are decoded. `.\./x/*` and `\../x/*` both
+/// become a parent-directory match. A backslash that only quotes a glob
+/// metacharacter, as in `*-v1\[a\]\*`, stays a relative pattern.
+pub(crate) fn validate_relative_pattern(pattern: &str) -> anyhow::Result<()> {
+    let decoded = unescape_filenamegen(pattern);
+    let path = reject_parent_dir(std::path::Path::new(&decoded)).map_err(|_| {
+        anyhow::anyhow!("refusing glob pattern '{pattern}': it escapes its directory")
+    })?;
+    if path.components().any(|component| {
+        matches!(
+            component,
+            std::path::Component::CurDir
+                | std::path::Component::RootDir
+                | std::path::Component::Prefix(_)
+        )
+    }) {
+        anyhow::bail!("refusing absolute glob pattern '{pattern}': must be relative to directory");
+    }
+    Ok(())
+}
+
 /// Remove checkpoint temp files in `directory` left behind by a process that
 /// crashed between writing and renaming a checkpoint. Only entries older than
 /// `max_age` are removed, leaving a temp file currently being written by
 /// another consumer process untouched. Best-effort: a missing directory or a
 /// per-entry failure is skipped rather than reported.
 pub fn sweep_orphaned_temp_files(directory: &Utf8Path, max_age: Duration) {
-    let Ok(read_dir) = std::fs::read_dir(directory.as_std_path()) else {
+    let Ok(dir) = reject_parent_dir(directory.as_std_path()) else {
+        return;
+    };
+    let Ok(read_dir) = std::fs::read_dir(dir) else {
         return;
     };
     let now = SystemTime::now();
@@ -73,7 +142,8 @@ impl CheckpointData {
     /// Load a checkpoint from the given path.
     /// Returns `Ok(None)` if the file does not exist.
     pub async fn load(path: &Utf8PathBuf) -> anyhow::Result<Option<Self>> {
-        match tokio::fs::read(path.as_std_path()).await {
+        let std_path = reject_parent_dir(path.as_std_path())?;
+        match tokio::fs::read(std_path).await {
             Ok(bytes) => {
                 let data: Self = serde_json::from_slice(&bytes)?;
                 Ok(Some(data))
@@ -90,6 +160,7 @@ impl CheckpointData {
         file: &Utf8PathBuf,
         line: usize,
     ) -> anyhow::Result<()> {
+        let std_path = reject_parent_dir(checkpoint_path.as_std_path())?;
         let data = Self {
             file: file.to_string(),
             line,
@@ -102,7 +173,64 @@ impl CheckpointData {
             .prefix(CHECKPOINT_TEMP_PREFIX)
             .tempfile_in(dir.as_std_path())?;
         tmp.write_all(json.as_bytes())?;
-        tmp.persist(checkpoint_path.as_std_path())?;
+        tmp.persist(std_path)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod path_validation_tests {
+    use super::{reject_parent_dir, validate_relative_pattern, validate_single_component_name};
+    use std::path::Path;
+
+    #[test]
+    fn rejects_parent_dir_and_nul() {
+        assert!(reject_parent_dir(Path::new("/var/log/kumomta")).is_ok());
+        assert!(reject_parent_dir(Path::new("../etc/passwd")).is_err());
+        assert!(reject_parent_dir(Path::new("foo/bar\0baz")).is_err());
+    }
+
+    #[test]
+    fn rejects_escaping_component_names() {
+        assert!(validate_single_component_name("checkpoint_name", "cp-1").is_ok());
+        assert!(validate_single_component_name("checkpoint_name", "./../../etc/cron").is_err());
+        assert!(validate_single_component_name("checkpoint_name", "..").is_err());
+        assert!(validate_single_component_name("suffix", "/escape").is_err());
+    }
+
+    #[test]
+    fn rejects_absolute_and_parent_patterns() {
+        assert!(validate_relative_pattern("*").is_ok());
+        assert!(validate_relative_pattern("sub/*.zst").is_ok());
+        assert!(validate_relative_pattern("/other/logs/*.zst").is_err());
+        assert!(validate_relative_pattern("../other/*.zst").is_err());
+        assert!(validate_relative_pattern(r".\./x/*").is_err());
+        assert!(validate_relative_pattern(r"\../x/*").is_err());
+        assert!(validate_relative_pattern(r"\./x/*").is_err());
+        // Registry-generated literal escapes must still scan.
+        assert!(validate_relative_pattern(r"*-v1\[a\]\*").is_ok());
+    }
+
+    #[test]
+    fn scan_backlog_accepts_registry_escaped_pattern() {
+        let reports = crate::backlog::scan_backlog(
+            camino::Utf8Path::new("/no/such/kumomta-backlog"),
+            r"*-v1\[a\]\*",
+        )
+        .expect("escaped literal pattern is relative");
+        assert!(reports.is_empty());
+    }
+
+    #[test]
+    fn scan_backlog_rejects_absolute_pattern_before_reading() {
+        let err = crate::backlog::scan_backlog(
+            camino::Utf8Path::new("/var/log/kumomta"),
+            "/other/logs/*.zst",
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string().contains("absolute"),
+            "expected absolute-pattern rejection, got {err}"
+        );
     }
 }

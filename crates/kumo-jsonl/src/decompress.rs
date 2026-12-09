@@ -120,6 +120,7 @@ impl FileDecompressor {
         path: &std::path::Path,
         max_out_buffer: usize,
     ) -> anyhow::Result<Self> {
+        let path = crate::checkpoint::reject_parent_dir(path)?;
         let file = BufReader::new(
             std::fs::File::open(path)
                 .map_err(|e| anyhow::anyhow!("opening {} for read: {e}", path.display()))?,

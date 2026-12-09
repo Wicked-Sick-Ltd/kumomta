@@ -30,6 +30,7 @@ pub fn mark_path_as_done(path: &PathBuf) -> std::io::Result<()> {
 }
 
 pub fn mark_existing_logs_as_done_in_dir(dir: &PathBuf) -> anyhow::Result<()> {
+    let dir = config::sanitize_untrusted_path(dir)?;
     match std::fs::read_dir(dir) {
         Ok(d) => {
             for entry in d {
@@ -62,5 +63,20 @@ pub fn mark_existing_logs_as_done_in_dir(dir: &PathBuf) -> anyhow::Result<()> {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mark_existing_logs_as_done_in_dir;
+    use std::path::PathBuf;
+
+    #[test]
+    fn rejects_parent_dir_in_log_dir() {
+        let err = mark_existing_logs_as_done_in_dir(&PathBuf::from("/var/log/../etc")).unwrap_err();
+        assert!(
+            err.to_string().contains(".."),
+            "expected '..' rejection, got {err}"
+        );
     }
 }
