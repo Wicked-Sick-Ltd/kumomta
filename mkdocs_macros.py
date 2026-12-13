@@ -121,6 +121,7 @@ def define_env(env):
         toml = remove_indent(toml)
         adjusted_toml = apply_indent(toml)
 
+        # nosemgrep: python.lang.compatibility.python36.python36-compatibility-Popen2 -- docs build helper, Python 3 only; fixed argv list, no shell
         p = subprocess.Popen(["/util/toml2jsonc"],
                 encoding='utf-8',
                 stdin=subprocess.PIPE,

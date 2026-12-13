@@ -112,6 +112,7 @@ fn sanitize_lua_path(path: &str) -> mlua::Result<&str> {
 
 async fn read_dir(_: Lua, path: String) -> mlua::Result<Vec<String>> {
     let path = sanitize_lua_path(&path)?;
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- path comes from sanitize_lua_path() (config::sanitize_untrusted_path)
     let mut dir = tokio::fs::read_dir(path)
         .await
         .map_err(mlua::Error::external)?;

@@ -629,6 +629,7 @@ impl Shaping {
                 // missing file: record it at `local_load` and skip the source.
                 // Returning here would abort the whole merge, including when
                 // `local_load` is Warn or Ignore.
+                // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- this line is the sanitize_untrusted_path() guard itself
                 if let Err(err) = config::sanitize_untrusted_path(std::path::Path::new(path))
                     .with_context(|| format!("refusing local shaping source {path}"))
                 {
@@ -638,6 +639,7 @@ impl Shaping {
                     );
                     return Ok(ShapingFile::default());
                 }
+                // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- path already passed config::sanitize_untrusted_path() just above
                 match std::fs::read_to_string(path)
                     .with_context(|| format!("loading data from file {path}"))
                 {

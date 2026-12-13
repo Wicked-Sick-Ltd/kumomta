@@ -143,6 +143,7 @@ fn consistency_check(target: &Path) -> anyhow::Result<()> {
     // not "upgrade" this to W_OK: writability is not the question, and
     // changing it would alter what divergence we detect.
     let access_present = access(target, AccessFlags::F_OK).is_ok();
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- existence probe of the RocksDB CURRENT path the operator configured; not request-derived (rule targets actix handlers)
     let open_present = std::fs::File::open(target).is_ok();
 
     anyhow::ensure!(

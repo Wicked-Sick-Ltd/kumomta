@@ -88,6 +88,7 @@ impl LocalDiskSpool {
 impl Spool for LocalDiskSpool {
     async fn load(&self, id: SpoolId) -> anyhow::Result<Vec<u8>> {
         let path = self.compute_path(id);
+        // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- path is built by compute_path() from the spool root and a SpoolId, not from user input
         tokio::fs::read(&path)
             .await
             .with_context(|| format!("failed to load {id} from {path:?}"))
