@@ -143,6 +143,7 @@ impl CheckpointData {
     /// Returns `Ok(None)` if the file does not exist.
     pub async fn load(path: &Utf8PathBuf) -> anyhow::Result<Option<Self>> {
         let std_path = reject_parent_dir(path.as_std_path())?;
+        // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- std_path is the result of reject_parent_dir() on the line above (rejects '..' and NUL); checkpoint path is operator config, not request-derived (rule targets actix handlers)
         match tokio::fs::read(std_path).await {
             Ok(bytes) => {
                 let data: Self = serde_json::from_slice(&bytes)?;
