@@ -31,6 +31,7 @@ pub fn mark_path_as_done(path: &PathBuf) -> std::io::Result<()> {
 
 pub fn mark_existing_logs_as_done_in_dir(dir: &PathBuf) -> anyhow::Result<()> {
     let dir = config::sanitize_untrusted_path(dir)?;
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- dir is the result of config::sanitize_untrusted_path() on the line above
     match std::fs::read_dir(dir) {
         Ok(d) => {
             for entry in d {

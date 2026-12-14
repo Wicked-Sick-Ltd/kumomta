@@ -92,8 +92,10 @@ enum Parsed {
 }
 
 fn read_and_parse(file_name: &str) -> anyhow::Result<Parsed> {
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- this line is the sanitize_untrusted_path() guard itself
     config::sanitize_untrusted_path(std::path::Path::new(file_name))
         .with_context(|| format!("refusing to read {file_name}"))?;
+    // nosemgrep: rust.actix.path-traversal.tainted-path.tainted-path -- file_name already passed config::sanitize_untrusted_path() above
     let data = std::fs::read(file_name).with_context(|| format!("reading file {file_name}"))?;
     if file_name.ends_with(".toml") {
         let text =

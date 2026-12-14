@@ -710,6 +710,7 @@ impl KumoDaemon {
 
     pub async fn trace_server(&self) -> anyhow::Result<ServerTracer> {
         let (mut socket, _response) = connect_async(format!(
+            // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- integration test talks to a local kumod listener on loopback
             "ws://{}/api/admin/trace-smtp-server/v1",
             self.listener("http")
         ))
@@ -782,6 +783,7 @@ impl KumoDaemon {
     /// is subscribed.
     pub async fn trace_client(&self) -> anyhow::Result<ClientTracer> {
         let (mut socket, _response) = connect_async(format!(
+            // nosemgrep: javascript.lang.security.detect-insecure-websocket.detect-insecure-websocket -- integration test talks to a local kumod listener on loopback
             "ws://{}/api/admin/trace-smtp-client/v1",
             self.listener("http")
         ))
